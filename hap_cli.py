@@ -1659,7 +1659,6 @@ KNOWN_ACL_PERMISSIONS = {
     "ohos.permission.READ_WRITE_MEDIA_LIBRARY",
     "ohos.permission.MANAGE_DISPOSED_APP",
     "ohos.permission.GET_BUNDLE_INFO_PRIVILEGED",
-    "ohos.permission.KEEP_BACKGROUND_RUNNING",
     "ohos.permission.START_INVISIBLE_ABILITY",
     "ohos.permission.AGENT_MESSAGES",
 }
@@ -1853,8 +1852,6 @@ def _cloud_login(args):
                         body = {"_raw": raw.decode("utf-8", "replace")}
                 else:
                     body = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode("utf-8", "replace")).items()}
-            Log.info(f"回调 {self.command} {u.path} query={json.dumps(params, ensure_ascii=False)} body={json.dumps(body, ensure_ascii=False)}")
-            Log.info("回调请求头: " + json.dumps(dict(self.headers), ensure_ascii=False))
             for k, v in params.items():
                 captured[k] = v[0]
             for k, v in body.items():
@@ -1893,11 +1890,9 @@ def _cloud_login(args):
     if not captured:
         Log.err("未收到回调。")
         raise SystemExit(1)
-    Log.ok(f"收到回调参数: {json.dumps(captured, ensure_ascii=False)}")
     temp = captured.get("tempToken") or captured.get("code")
     if not temp:
         raise SystemExit("回调未含 tempToken/code。")
-    Path("/tmp/last_temptoken").write_text(temp)
 
     tt_url = (f"{URL_TEMPTOKEN_CHECK}?site=CN&tempToken={urllib.parse.quote(temp)}"
               f"&appid={args.appid}&version={args.version}")
@@ -1911,7 +1906,7 @@ def _cloud_login(args):
         except Exception:
             pass
     if not jwt or len(jwt) < 40:
-        Log.err(f"temptoken/check 未返回 jwToken: {jwt[:200]}")
+        Log.err("temptoken/check 未返回 jwToken")
         raise SystemExit(1)
     Log.ok(f"jwToken 获取成功 ({len(jwt)} 字符)")
 
@@ -1921,14 +1916,17 @@ def _cloud_login(args):
     tok = ui.get("accessToken")
     uid = ui.get("userId")
     if not tok:
-        Log.err(f"jwToken/check 未返回 accessToken: {j2}")
+        Log.err("jwToken/check 未返回 accessToken")
         raise SystemExit(1)
-    TOKEN_FILE.write_text(tok)
-    (Path.home() / ".hap_cli_uid").write_text(uid or "")
-    Log.ok(f"oauth2token 已保存: {TOKEN_FILE}")
-    Log.ok(f"uid: {uid}  昵称: {ui.get('name')}  实名: {ui.get('realName')}")
-    print(f"\n已自动填入 GUI 输入框 (oauth2token + uid)。也可命令行使用:\n"
-          f"  --token \"{tok}\" --uid {uid}")
+    for dest, value in ((UID_FILE, uid or ""), (TOKEN_FILE, tok)):
+        with tempfile.NamedTemporaryFile(mode="w", dir=dest.parent, delete=False) as f:
+            tmp_path = Path(f.name)
+        try:
+            tmp_path.write_text(value, encoding="utf-8")
+            os.replace(tmp_path, dest)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    Log.ok(f"登录成功，凭据已保存: {TOKEN_FILE}")
 
 
 # --------------------------------------------------------------------------- #
